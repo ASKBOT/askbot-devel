@@ -15,10 +15,10 @@ from django.urls import reverse
 from askbot import const
 from askbot.conf import settings as askbot_settings
 from askbot.deps.django_authopenid.forms import LoginForm, PasswordRegistrationForm
-from askbot.deps.django_authopenid.models import UserEmailVerifier
+from askbot.deps.django_authopenid.models import UserAssociation, UserEmailVerifier
 from askbot.deps.django_authopenid.protocols.oidc.protocol import OidcProtocol, get_jwt_payload
 from askbot.tests.utils import with_settings
-from askbot.utils.functions import generate_random_key
+from askbot.utils.functions import encode_jwt, generate_random_key
 
 
 class LoginFormTests(TestCase):
@@ -254,6 +254,70 @@ class SigninPagePasswordSignupLinkTests(DjangoTestCase):
                    NEW_REGISTRATIONS_DISABLED=False)
     def test_link_shown_when_local_login_enabled(self):
         self.assertIn('create-password-account', self._signin_page())
+
+
+PASSWORD_SIGNIN_SETTINGS = dict(SIGNIN_WORDPRESS_SITE_ENABLED=False,
+                                USE_LDAP_FOR_PASSWORD_LOGIN=False)
+
+
+class PasswordSigninTests(DjangoTestCase):
+    """Sign-in through the password form of the sign-in view."""
+
+    password = 'TestPass12345!'
+
+    def setUp(self):
+        self.user = User.objects.create_user('upass', 'upass@example.com',
+                                             self.password)
+
+    def _post_signin(self, username, password):
+        return self.client.post(reverse('user_signin'), {
+            'next': encode_jwt({'next_url': '/questions/'}),
+            'login_provider_name': 'local',
+            'password_action': 'login',
+            'username': username,
+            'password': password,
+        })
+
+    def _logged_in_user_id(self):
+        return self.client.session.get('_auth_user_id')
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=True, **PASSWORD_SIGNIN_SETTINGS)
+    def test_valid_password_signs_in(self):
+        response = self._post_signin('upass', self.password)
+        self.assertRedirects(response, '/questions/', fetch_redirect_response=False)
+        self.assertEqual(self._logged_in_user_id(), str(self.user.pk))
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=True, **PASSWORD_SIGNIN_SETTINGS)
+    def test_wrong_password_refused(self):
+        response = self._post_signin('upass', 'wrong-password')
+        self.assertContains(response, 'Login failed, please try again')
+        self.assertIsNone(self._logged_in_user_id())
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False, **PASSWORD_SIGNIN_SETTINGS)
+    def test_valid_password_refused_when_local_login_disabled(self):
+        with mock.patch('askbot.deps.django_authopenid.forms.logging.critical') as critical, \
+             mock.patch('askbot.deps.django_authopenid.views.authenticate') as auth:
+            response = self._post_signin('upass', self.password)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self._logged_in_user_id())
+        auth.assert_not_called()
+        critical.assert_called_once_with('unknown provider name local')
+
+    # LDAP login is offered through the 'local' provider, so it also needs SIGNIN_LOCAL_ENABLED.
+    @with_settings(SIGNIN_LOCAL_ENABLED=True,
+                   SIGNIN_WORDPRESS_SITE_ENABLED=False,
+                   USE_LDAP_FOR_PASSWORD_LOGIN=True)
+    def test_ldap_password_signs_in(self):
+        UserAssociation.objects.create(user=self.user,
+                                       openid_url='ldapuser@ldap',
+                                       provider_name='ldap')
+        ldap_result = {'success': True, 'ldap_username': 'ldapuser'}
+        with mock.patch('askbot.deps.django_authopenid.backends.ldap_authenticate',
+                        return_value=ldap_result) as ldap_auth:
+            response = self._post_signin('ldapuser', 'ldap-password')
+        ldap_auth.assert_called_once_with('ldapuser', 'ldap-password')
+        self.assertRedirects(response, '/questions/', fetch_redirect_response=False)
+        self.assertEqual(self._logged_in_user_id(), str(self.user.pk))
 
 
 class OidcProtocolTests(DjangoTestCase):
