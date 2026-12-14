@@ -94,7 +94,7 @@
             </div>
             <p id="local_login_buttons">
               <input class="btn" name="login_with_password" type="submit" value="{% trans %}Sign in{% endtrans %}" />
-              {% if settings.USE_LDAP_FOR_PASSWORD_LOGIN == False and settings.NEW_REGISTRATIONS_DISABLED == False %}
+              {% if settings.SIGNIN_LOCAL_ENABLED and settings.USE_LDAP_FOR_PASSWORD_LOGIN == False and settings.NEW_REGISTRATIONS_DISABLED == False %}
                 <a class="create-password-account" style="vertical-align:middle" href="{{ url('user_signup_with_password') }}">{% trans %}Create a password-protected account{% endtrans %}</a>
                 {% endif %}
             </p>

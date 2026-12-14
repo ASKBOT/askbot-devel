@@ -9,15 +9,16 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.core.cache import cache
 from django.http import HttpResponse
-from django.test import TestCase as DjangoTestCase
+from django.test import RequestFactory, TestCase as DjangoTestCase
 from django.urls import reverse
 
 from askbot import const
 from askbot.conf import settings as askbot_settings
-from askbot.deps.django_authopenid.forms import LoginForm
+from askbot.deps.django_authopenid.forms import LoginForm, PasswordRegistrationForm
 from askbot.deps.django_authopenid.models import UserEmailVerifier
 from askbot.deps.django_authopenid.protocols.oidc.protocol import OidcProtocol, get_jwt_payload
 from askbot.tests.utils import with_settings
+from askbot.utils.functions import generate_random_key
 
 
 class LoginFormTests(TestCase):
@@ -119,6 +120,140 @@ class SignupWithPasswordEmailValidationTests(DjangoTestCase):
         # send_email_key fires on the validation-required path
         # (views.py:1355).
         self.assertEqual(len(mail.outbox), 1)
+
+
+SIGNUP_SETTINGS = dict(BLANK_EMAIL_ALLOWED=False,
+                       TERMS_CONSENT_REQUIRED=False,
+                       USE_RECAPTCHA=False,
+                       REGISTRATION_RATE_LIMIT_ENABLED=False)
+
+
+class LocalLoginDisabledSignupTests(DjangoTestCase):
+    """Password sign-up must be refused when local login is disabled."""
+
+    signup_data = {
+        'next': '/',
+        'username': 'ux',
+        'email': 'x@example.com',
+        'password1': 'TestPass12345!',
+        'password2': 'TestPass12345!',
+    }
+
+    def _post_signup(self):
+        return self.client.post(reverse('user_signup_with_password'),
+                                self.signup_data)
+
+    def _make_form(self):
+        request = RequestFactory().post(reverse('user_signup_with_password'))
+        return PasswordRegistrationForm(self.signup_data, request=request)
+
+    def _assert_no_signup(self):
+        self.assertFalse(User.objects.filter(username='ux').exists())
+        self.assertEqual(UserEmailVerifier.objects.count(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False,
+                   EMAIL_VALIDATION_REQUIRED=False,
+                   NEW_REGISTRATIONS_DISABLED=False,
+                   **SIGNUP_SETTINGS)
+    def test_post_404_without_email_validation(self):
+        response = self._post_signup()
+        self.assertEqual(response.status_code, 404)
+        self._assert_no_signup()
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False,
+                   EMAIL_VALIDATION_REQUIRED=True,
+                   NEW_REGISTRATIONS_DISABLED=False,
+                   **SIGNUP_SETTINGS)
+    def test_post_404_with_email_validation(self):
+        response = self._post_signup()
+        self.assertEqual(response.status_code, 404)
+        self._assert_no_signup()
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False,
+                   NEW_REGISTRATIONS_DISABLED=False,
+                   **SIGNUP_SETTINGS)
+    def test_get_404(self):
+        response = self.client.get(reverse('user_signup_with_password'))
+        self.assertEqual(response.status_code, 404)
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False,
+                   NEW_REGISTRATIONS_DISABLED=False,
+                   **SIGNUP_SETTINGS)
+    def test_form_invalid(self):
+        form = self._make_form()
+        self.assertFalse(form.is_valid())
+        self.assertEqual(form.non_field_errors(),
+                         ['Password sign-up is disabled on this site'])
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=True,
+                   NEW_REGISTRATIONS_DISABLED=True,
+                   **SIGNUP_SETTINGS)
+    def test_form_keeps_new_registrations_disabled_check(self):
+        form = self._make_form()
+        self.assertFalse(form.is_valid())
+        self.assertEqual(form.non_field_errors(),
+                         [askbot_settings.NEW_REGISTRATIONS_DISABLED_MESSAGE])
+
+
+class VerifyEmailWithLocalLoginDisabledTests(DjangoTestCase):
+
+    def _make_verifier(self, **value):
+        verifier = UserEmailVerifier(key=generate_random_key())
+        verifier.value = value
+        verifier.save()
+        return verifier
+
+    def _verify(self, verifier):
+        return self.client.get(reverse('verify_email_and_register'),
+                               {'validation_code': verifier.key})
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False, NEW_REGISTRATIONS_DISABLED=False)
+    def test_password_verifier_refused(self):
+        verifier = self._make_verifier(username='upw',
+                                       login_provider_name='local',
+                                       email='pw@example.com',
+                                       password='TestPass12345!')
+        with mock.patch('askbot.deps.django_authopenid.views.logging.critical') as critical:
+            response = self._verify(verifier)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response['Location'], reverse('user_signin'))
+        self.assertFalse(User.objects.filter(username='upw').exists())
+        verifier.refresh_from_db()
+        self.assertFalse(verifier.verified)
+        critical.assert_not_called()
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False, NEW_REGISTRATIONS_DISABLED=False)
+    def test_federated_verifier_still_works(self):
+        verifier = self._make_verifier(username='ufed',
+                                       email='fed@example.com',
+                                       user_identifier='fed-identifier',
+                                       login_provider_name='google')
+        response = self._verify(verifier)
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(User.objects.filter(username='ufed').exists())
+        verifier.refresh_from_db()
+        self.assertTrue(verifier.verified)
+
+
+class SigninPagePasswordSignupLinkTests(DjangoTestCase):
+
+    def _signin_page(self):
+        return self.client.get(reverse('user_signin')).content.decode('utf-8')
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=False,
+                   SIGNIN_WORDPRESS_SITE_ENABLED=True,
+                   USE_LDAP_FOR_PASSWORD_LOGIN=False,
+                   NEW_REGISTRATIONS_DISABLED=False)
+    def test_link_hidden_when_local_login_disabled(self):
+        self.assertNotIn('create-password-account', self._signin_page())
+
+    @with_settings(SIGNIN_LOCAL_ENABLED=True,
+                   SIGNIN_WORDPRESS_SITE_ENABLED=True,
+                   USE_LDAP_FOR_PASSWORD_LOGIN=False,
+                   NEW_REGISTRATIONS_DISABLED=False)
+    def test_link_shown_when_local_login_enabled(self):
+        self.assertIn('create-password-account', self._signin_page())
 
 
 class OidcProtocolTests(DjangoTestCase):
