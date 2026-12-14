@@ -4,6 +4,7 @@ Changes in Askbot
 Development (not yet released)
 ------------------------------
 * Fixed question view counts going up on every page reload.
+* Password sign-up is now refused when local login is disabled.
 
 0.14.0 (November 23, 2026)
 --------------------------

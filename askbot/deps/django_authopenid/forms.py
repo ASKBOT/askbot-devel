@@ -342,6 +342,12 @@ class PasswordRegistrationForm(RegistrationForm, SetPasswordForm):
         """Only clean the email field, as defined in the UserEmailField class"""
         return self.fields['email'].clean(self.cleaned_data['email'])
 
+    def clean(self):
+        if not askbot_settings.SIGNIN_LOCAL_ENABLED:
+            raise forms.ValidationError(_('Password sign-up is disabled on this site'))
+        # super() also runs the NEW_REGISTRATIONS_DISABLED check
+        return super().clean()
+
 
 class ChangePasswordForm(forms.Form):
     """ change password form """

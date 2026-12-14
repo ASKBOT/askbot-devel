@@ -1297,6 +1297,10 @@ def verify_email_and_register(request):
             login_provider_name = email_verifier.value.get('login_provider_name', None)
 
             if password:
+                if not askbot_settings.SIGNIN_LOCAL_ENABLED:
+                    message = _('Password sign-up is disabled on this site')
+                    request.user.message_set.create(message=message)
+                    return HttpResponseRedirect(reverse('user_signin'))
                 user = create_authenticated_user_account(
                     username=username,
                     email=email,
@@ -1336,6 +1340,9 @@ def signup_with_password(request):
     """Create a password-protected account
     template: authopenid/signup_with_password.html
     """
+    # a custom registration form may skip the form-level check
+    if not askbot_settings.SIGNIN_LOCAL_ENABLED:
+        raise Http404
     logging.debug(get_request_info(request))
     login_form = forms.LoginForm(initial = {'next': get_next_jwt(request)})
     #this is safe because second decorator cleans this field
