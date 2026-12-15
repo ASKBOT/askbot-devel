@@ -2,7 +2,7 @@ from bs4 import BeautifulSoup
 from django.test import override_settings as override_django_settings
 from askbot.conf import settings as askbot_settings
 from askbot import const
-from askbot.tests.utils import AskbotTestCase
+from askbot.tests.utils import AskbotTestCase, with_settings
 from askbot import models
 from django.urls import reverse
 
@@ -222,3 +222,103 @@ class PrivateAnswerViewsTests(AskbotTestCase):
         self.client.logout()
         response = self.client.get(self.question.get_absolute_url())
         self.assertFalse(b'edited answer text' in response.content)
+
+
+class GetPostBodyViewTests(AskbotTestCase):
+
+    def setUp(self):
+        self.author = self.create_user('author')
+        self.other = self.create_user('other')
+        self.mod = self.create_user('mod', status='m')
+        self.admin = self.create_user('admin', status='d')
+
+    def get_body(self, post, user=None):
+        self.client.logout()
+        if user:
+            self.client.login(user_id=user.id, method='force')
+        response = self.client.get(
+            reverse('get_post_body'),
+            data={'post_id': post.id},
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest'
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def assert_allowed(self, post, user=None):
+        data = self.get_body(post, user)
+        self.assertEqual(data['success'], 1)
+        self.assertEqual(data['body_text'], post.text)
+
+    def assert_refused(self, post, user=None):
+        data = self.get_body(post, user)
+        self.assertEqual(data['success'], 0)
+        self.assertNotIn('body_text', data)
+
+    def test_visible_posts(self):
+        question = self.post_question(user=self.author)
+        answer = self.post_answer(user=self.author, question=question)
+        comment = self.post_comment(user=self.author, parent_post=answer)
+        for post in (question, answer, comment):
+            self.assert_allowed(post)
+            self.assert_allowed(post, self.other)
+
+    def test_deleted_question(self):
+        question = self.post_question(user=self.author)
+        self.mod.delete_question(question)
+        question = self.reload_object(question)
+        self.assert_refused(question)
+        self.assert_refused(question, self.other)
+        self.assert_allowed(question, self.author)
+        self.assert_allowed(question, self.mod)
+
+    def test_deleted_answer(self):
+        question = self.post_question(user=self.author)
+        answer = self.post_answer(user=self.author, question=question)
+        self.mod.delete_answer(answer)
+        answer = self.reload_object(answer)
+        self.assert_refused(answer)
+        self.assert_refused(answer, self.other)
+        self.assert_allowed(answer, self.author)
+        self.assert_allowed(answer, self.mod)
+
+    def test_comment_under_deleted_answer(self):
+        question = self.post_question(user=self.author)
+        answer = self.post_answer(user=self.author, question=question)
+        comment = self.post_comment(user=self.author, parent_post=answer)
+        self.mod.delete_answer(answer)
+        self.assert_refused(self.reload_object(comment), self.other)
+
+    @with_settings(GROUPS_ENABLED=True)
+    def test_group_private_question(self):
+        group = models.Group.objects.create(
+            name='the group',
+            openness=models.Group.OPEN,
+            can_post_questions=True,
+            can_post_answers=True,
+            can_post_comments=True
+        )
+        self.author.join_group(group)
+        question = self.post_question(user=self.author, is_private=True)
+        self.assert_refused(question)
+        self.assert_refused(question, self.other)
+        self.assert_allowed(question, self.author)
+        self.assert_allowed(question, self.mod)
+        self.assert_allowed(question, self.admin)
+
+    @with_settings(CONTENT_MODERATION_MODE='premoderation')
+    def test_question_waiting_for_moderation(self):
+        watched = self.create_user('watched', status='w')
+        question = self.post_question(user=watched)
+        self.assertFalse(question.approved)
+        self.assert_refused(question)
+        self.assert_refused(question, self.other)
+        self.assert_allowed(question, watched)
+        self.assert_allowed(question, self.mod)
+        self.assert_allowed(question, self.admin)
+
+    def test_tag_wiki_refused(self):
+        tag_wiki = models.Post.objects.create_new_tag_wiki(
+            author=self.author, text='some text'
+        )
+        self.assert_refused(tag_wiki)
+        self.assert_refused(tag_wiki, self.admin)

@@ -6,7 +6,10 @@ Development (not yet released)
 * Fixed question view counts going up on every page reload.
 * Password sign-up is now refused when local login is disabled.
 * Moderators can no longer edit the profiles of administrators or other
-  moderators, or change any other user's email.
+  moderators, or change any other user's email (reported by Nuryudi
+  BREAKDOWN, GitHub: bakayaroww).
+* Fixed post source text being readable for posts hidden from the user
+  (reported by Nuryudi BREAKDOWN, GitHub: bakayaroww).
 
 0.14.0 (November 23, 2026)
 --------------------------

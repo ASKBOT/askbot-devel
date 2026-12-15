@@ -718,10 +718,17 @@ def get_question_title(request):
 @decorators.ajax_only
 @decorators.get_only
 def get_post_body(request):
-    post_id = request.GET['post_id']
     form = forms.GetDataForPostForm(request.GET)
     form.full_clean()
-    post = get_object_or_404(models.Post, pk=form.cleaned_data['post_id'])
+    post = get_object_or_404(
+        models.Post,
+        pk=form.cleaned_data['post_id'],
+        post_type__in=('question', 'answer', 'comment')
+    )
+    user = request.user
+    # staff use the post search tool, which lists posts hidden from them
+    if not (user.is_authenticated and user.is_admin_or_mod()):
+        post.assert_is_visible_to(user)
     return {'body_text': post.text}
 
 
