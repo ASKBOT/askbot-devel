@@ -884,12 +884,14 @@ class UserProfilePageTests(AskbotTestCase):
         response = self.get_edit_page_as_moderator()
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'regular@example.com')
+        self.assertNotContains(response, 'cannot be changed')
 
     @with_settings(EDITABLE_EMAIL=True, SHOW_ADMINS_PRIVATE_USER_DATA=True)
     def test_moderator_edit_page_shows_email_when_allowed(self):
         response = self.get_edit_page_as_moderator()
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'regular@example.com')
+        self.assertContains(response, 'cannot be changed')
 
     @with_settings(EDITABLE_EMAIL=True, EDITABLE_SCREEN_NAME=True, EMAIL_VALIDATION_REQUIRED=False)
     def test_admin_can_change_email_of_moderator_and_admin(self):
