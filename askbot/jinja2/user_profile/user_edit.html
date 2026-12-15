@@ -37,7 +37,9 @@
                     {{ form.email }}
                     <span class="form-error">{{ form.email.errors }}</span>
                 {% else %}
-                    {{ view_user.email }}
+                    {% if request.user|can_see_private_user_data(view_user) %}
+                        {{ view_user.email }}
+                    {% endif %}
                     {% trans %}(cannot be changed){% endtrans %}
                 {% endif %}
             </td>
