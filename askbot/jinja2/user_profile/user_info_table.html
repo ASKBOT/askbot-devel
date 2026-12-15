@@ -4,7 +4,7 @@
       <h3>{{ view_user.get_status_display() }}</h3>
     </th>
     <th>
-      {% if request.user|can_see_private_user_data(view_user) %}
+      {% if request.user|can_see_private_user_data(view_user) and (request.user.pk == view_user.pk or request.user|can_moderate_user(view_user)) %}
         <a href="{{ url('edit_user',  view_user.id ) }}">
           {% trans %}update profile{% endtrans %}
         </a>

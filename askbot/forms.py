@@ -1354,6 +1354,7 @@ class EditUserForm(forms.Form):
         widget=forms.TextInput(attrs={'size': 35}))
 
     def __init__(self, user, *args, **kwargs):
+        allow_email_edit = kwargs.pop('allow_email_edit', True)
         super(EditUserForm, self).__init__(*args, **kwargs)
 
         logging.debug('initializing the form')
@@ -1362,6 +1363,8 @@ class EditUserForm(forms.Form):
             self.fields['username'].initial = user.username
             self.fields['username'].user_instance = user
         self.fields['email'].initial = user.email
+        # a disabled field ignores the posted value and keeps the initial one
+        self.fields['email'].disabled = not allow_email_edit
         self.fields['realname'].initial = user.real_name
         self.fields['website'].initial = user.website
         self.fields['city'].initial = user.location
@@ -1380,6 +1383,9 @@ class EditUserForm(forms.Form):
 
     def clean_email(self):
         """For security reason one unique email in database"""
+        if self.fields['email'].disabled:
+            return self.user.email
+
         email = self.cleaned_data.get('email', '').strip()
         if email == '' and askbot_settings.BLANK_EMAIL_ALLOWED:
             self.cleaned_data['email'] = ''

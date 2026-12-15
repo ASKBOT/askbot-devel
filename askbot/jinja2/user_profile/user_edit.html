@@ -33,7 +33,7 @@
         <tr>
             <td>{{ form.email.label_tag() }}</td>
             <td>
-                {% if settings.EDITABLE_EMAIL %}
+                {% if settings.EDITABLE_EMAIL and can_edit_email %}
                     {{ form.email }}
                     <span class="form-error">{{ form.email.errors }}</span>
                 {% else %}

@@ -612,15 +612,18 @@ def need_to_invalidate_post_caches(user, form):
 @csrf.csrf_protect
 def edit_user(request, id):
     """View that allows to edit user profile.
-    This view is accessible to profile owners or site administrators
+    This view is accessible to profile owners, administrators,
+    and moderators editing users of lower rank.
     """
     user = get_object_or_404(models.User, id=id)
-    if not(request.user.pk == user.pk or request.user.is_administrator_or_moderator()):
+    if not (request.user.pk == user.pk or request.user.can_moderate_user(user)):
         raise Http404
+    # an email change is enough to take over an account
+    can_edit_email = request.user.pk == user.pk or request.user.is_administrator()
     if request.method == "POST":
-        form = forms.EditUserForm(user, request.POST)
+        form = forms.EditUserForm(user, request.POST, allow_email_edit=can_edit_email)
         if form.is_valid():
-            if 'email' in form.cleaned_data and askbot_settings.EDITABLE_EMAIL:
+            if can_edit_email and 'email' in form.cleaned_data and askbot_settings.EDITABLE_EMAIL:
                 new_email = sanitize_html(form.cleaned_data['email'])
                 set_new_email(user, new_email)
 
@@ -663,10 +666,11 @@ def edit_user(request, id):
 
             return HttpResponseRedirect(user.get_profile_url())
     else:
-        form = forms.EditUserForm(user)
+        form = forms.EditUserForm(user, allow_email_edit=can_edit_email)
 
     data = {
         'active_tab': 'users',
+        'can_edit_email': can_edit_email,
         'form' : form,
         'marked_tags_setting': askbot_settings.MARKED_TAGS_ARE_PUBLIC_WHEN,
         'support_custom_avatars': ('avatar' in django_settings.INSTALLED_APPS),
