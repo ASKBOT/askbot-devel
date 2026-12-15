@@ -30,18 +30,23 @@
                 {% endif %}
             </td>
         </tr>
+        {% if settings.EDITABLE_EMAIL and can_edit_email %}
         <tr>
             <td>{{ form.email.label_tag() }}</td>
             <td>
-                {% if settings.EDITABLE_EMAIL %}
-                    {{ form.email }}
-                    <span class="form-error">{{ form.email.errors }}</span>
-                {% else %}
-                    {{ view_user.email }}
-                    {% trans %}(cannot be changed){% endtrans %}
-                {% endif %}
+                {{ form.email }}
+                <span class="form-error">{{ form.email.errors }}</span>
             </td>
         </tr>
+        {% elif request.user|can_see_private_user_data(view_user) %}
+        <tr>
+            <td>{{ form.email.label_tag() }}</td>
+            <td>
+                {{ view_user.email }}
+                {% trans %}(cannot be changed){% endtrans %}
+            </td>
+        </tr>
+        {% endif %}
         <tr>
             <td>{{ form.realname.label_tag() }}</td>
             <td>{{ form.realname }} <span class="form-error"> {{ form.realname.errors }} </span></td>

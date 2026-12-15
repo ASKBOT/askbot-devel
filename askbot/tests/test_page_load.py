@@ -810,6 +810,121 @@ class UserProfilePageTests(AskbotTestCase):
         self.assertEqual(user.username, 'edited')
         self.assertEqual(user.email, 'new@example.com')
 
+    def post_edit_user(self, target, email, username='edited', realname=''):
+        return self.client.post(
+            reverse('edit_user', kwargs={'id': target.id}),
+            data={
+                'username': username,
+                'email': email,
+                'realname': realname,
+                'country': 'unknown'
+            }
+        )
+
+    def test_moderator_cannot_open_edit_page_of_admin_or_moderator(self):
+        mod = self.create_user('mod', status='m')
+        admin = self.create_user('admin', status='d')
+        other_mod = self.create_user('othermod', status='m')
+        self.client.login(user_id=mod.id, method='force')
+        for target in (admin, other_mod):
+            url = reverse('edit_user', kwargs={'id': target.id})
+            self.assertEqual(self.client.get(url).status_code, 404)
+
+    @with_settings(EDITABLE_EMAIL=True, EDITABLE_SCREEN_NAME=True, EMAIL_VALIDATION_REQUIRED=False)
+    def test_moderator_cannot_edit_admin_or_moderator(self):
+        mod = self.create_user('mod', status='m')
+        admin = self.create_user('admin', status='d')
+        other_mod = self.create_user('othermod', status='m')
+        self.client.login(user_id=mod.id, method='force')
+        for target in (admin, other_mod):
+            username_before = target.username
+            email_before = target.email
+            response = self.post_edit_user(target, 'attacker@example.com')
+            self.assertEqual(response.status_code, 404)
+            target = self.reload_object(target)
+            self.assertEqual(target.username, username_before)
+            self.assertEqual(target.email, email_before)
+
+    @with_settings(EDITABLE_EMAIL=True, EDITABLE_SCREEN_NAME=True, EMAIL_VALIDATION_REQUIRED=False)
+    def test_moderator_cannot_change_email_of_regular_user(self):
+        regular = self.create_user('regular', status='a')
+        mod = self.create_user('mod', status='m')
+        self.client.login(user_id=mod.id, method='force')
+        email_before = regular.email
+        response = self.post_edit_user(
+            regular, 'attacker@example.com', realname='Real Name'
+        )
+        self.assertEqual(response.status_code, 302)
+        user = self.reload_object(regular)
+        self.assertEqual(user.username, 'edited')
+        self.assertEqual(user.real_name, 'Real Name')
+        self.assertEqual(user.email, email_before)
+
+    @with_settings(EDITABLE_EMAIL=True, EDITABLE_SCREEN_NAME=True)
+    def test_moderator_sees_no_email_input_for_regular_user(self):
+        regular = self.create_user('regular', status='a')
+        mod = self.create_user('mod', status='m')
+        self.client.login(user_id=mod.id, method='force')
+        response = self.client.get(
+            reverse('edit_user', kwargs={'id': regular.id})
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'name="email"')
+
+    def get_edit_page_as_moderator(self):
+        regular = self.create_user(
+            'regular', email='regular@example.com', status='a'
+        )
+        mod = self.create_user('mod', status='m')
+        self.client.login(user_id=mod.id, method='force')
+        return self.client.get(reverse('edit_user', kwargs={'id': regular.id}))
+
+    @with_settings(EDITABLE_EMAIL=True, SHOW_ADMINS_PRIVATE_USER_DATA=False)
+    def test_moderator_edit_page_hides_private_email(self):
+        response = self.get_edit_page_as_moderator()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'regular@example.com')
+        self.assertNotContains(response, 'cannot be changed')
+
+    @with_settings(EDITABLE_EMAIL=True, SHOW_ADMINS_PRIVATE_USER_DATA=True)
+    def test_moderator_edit_page_shows_email_when_allowed(self):
+        response = self.get_edit_page_as_moderator()
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'regular@example.com')
+        self.assertContains(response, 'cannot be changed')
+
+    @with_settings(EDITABLE_EMAIL=True, EDITABLE_SCREEN_NAME=True, EMAIL_VALIDATION_REQUIRED=False)
+    def test_admin_can_change_email_of_moderator_and_admin(self):
+        admin = self.create_user('admin', status='d')
+        other_admin = self.create_user('otheradmin', status='d')
+        mod = self.create_user('mod', status='m')
+        self.client.login(user_id=admin.id, method='force')
+        for target in (mod, other_admin):
+            new_email = f'new-{target.username}@example.com'
+            response = self.post_edit_user(
+                target, new_email, username=target.username
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.reload_object(target).email, new_email)
+
+    @with_settings(SHOW_ADMINS_PRIVATE_USER_DATA=False)
+    def test_moderator_sees_edit_link_only_for_lower_rank(self):
+        regular = self.create_user('regular', status='a')
+        mod = self.create_user('mod', status='m')
+        admin = self.create_user('admin', status='d')
+        self.client.login(user_id=mod.id, method='force')
+
+        def profile_page(target):
+            return self.client.get(reverse(
+                'user_profile',
+                kwargs={'id': target.id, 'slug': slugify(target.username)}
+            ))
+
+        admin_edit_url = reverse('edit_user', kwargs={'id': admin.id})
+        self.assertNotContains(profile_page(admin), admin_edit_url)
+        user_edit_url = reverse('edit_user', kwargs={'id': regular.id})
+        self.assertContains(profile_page(regular), user_edit_url)
+
     def test_user_network(self):
         user2 = self.create_user('user2')
         user2.follow_user(self.user)
