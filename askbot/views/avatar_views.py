@@ -18,8 +18,8 @@ import functools
 
 
 def admin_or_owner_required(func):
-    """decorator that allows admin or account owner to
-    call the view function"""
+    """decorator that allows the account owner, or anyone
+    who can moderate that user, to call the view function"""
     @functools.wraps(func)
     def wrapped(request, user_id=None):
         if not request.user.is_authenticated:
@@ -33,6 +33,11 @@ def admin_or_owner_required(func):
 
         if request.user.is_administrator() or request.user.id == user_id_int:
             return func(request, user_id)
+
+        if request.user.is_moderator():
+            target = User.objects.filter(pk=user_id_int).first()
+            if target and request.user.can_moderate_user(target):
+                return func(request, user_id)
 
         return HttpResponseForbidden("Access denied")
     return wrapped
@@ -201,11 +206,14 @@ def upload(request, user_id=None):
 def delete(request, avatar_id):
     """deletes uploded avatar"""
     avatar = get_object_or_404(Avatar, pk=avatar_id)
-    if request.method == 'POST' \
-        and request.user.is_authenticated \
-        and (request.user.is_administrator_or_moderator() \
-            or avatar.user_id == request.user.id):
-        user = avatar.user
+    user = avatar.user
+    if request.method == 'POST':
+        viewer = request.user
+        if not viewer.is_authenticated or not (
+            viewer.pk == user.pk or viewer.can_moderate_user(user)
+        ):
+            return HttpResponseForbidden("Access denied")
+
         avatar.delete()
         if user.avatar_set.count() == 0:
             if user.avatar_type == 'a':
