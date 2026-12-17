@@ -23,7 +23,11 @@
             {% endif %}
           {% elif avatar.avatar_type == 'gravatar' %}
             {% filter trim %}
+            {% if request.user|can_see_private_user_data(view_user) %}
             <p class="avatar-label" title="{% trans email=view_user.email %}This image, called 'gravatar', is linked to the email address {{ email }}.  It can be changed at http://gravatar.com{% endtrans %}">{% trans %}Gravatar{% endtrans %}</p>
+            {% else %}
+            <p class="avatar-label" title="{% trans %}This image, called 'gravatar', is linked to this account's email address.  It can be changed at http://gravatar.com{% endtrans %}">{% trans %}Gravatar{% endtrans %}</p>
+            {% endif %}
             {% endfilter %}
             {# show gravatar #}
             {% include "avatar/avatar.html" %}

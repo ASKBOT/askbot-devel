@@ -10,6 +10,8 @@ Development (not yet released)
   BREAKDOWN, GitHub: bakayaroww).
 * Fixed post source text being readable for posts hidden from the user
   (reported by Nuryudi BREAKDOWN, GitHub: bakayaroww).
+* Moderators can no longer delete the avatars of administrators or other
+  moderators, and can now manage the avatars of regular users.
 
 0.14.0 (November 23, 2026)
 --------------------------

@@ -17,8 +17,15 @@ from django.utils.translation import gettext as _
 import functools
 
 
-def admin_or_owner_required(func):
-    """decorator that allows admin or account owner to
+def can_manage_avatars(viewer, owner):
+    """True if the viewer may view and change the owner's avatars"""
+    return viewer.is_authenticated and (
+        viewer.pk == owner.pk or viewer.can_moderate_user(owner)
+    )
+
+
+def avatar_manager_required(func):
+    """decorator that lets only users who pass `can_manage_avatars`
     call the view function"""
     @functools.wraps(func)
     def wrapped(request, user_id=None):
@@ -31,7 +38,8 @@ def admin_or_owner_required(func):
         except (ValueError, TypeError):
             return HttpResponseForbidden("Invalid user ID")
 
-        if request.user.is_administrator() or request.user.id == user_id_int:
+        owner = User.objects.filter(pk=user_id_int).first()
+        if owner and can_manage_avatars(request.user, owner):
             return func(request, user_id)
 
         return HttpResponseForbidden("Access denied")
@@ -111,7 +119,7 @@ def redirect_to_show_list(user_id):
     )
 
 
-@admin_or_owner_required
+@avatar_manager_required
 def show_list(request, user_id=None, extra_context=None, avatar_size=128):
     """lists user's avatars, including gravatar and the default avatar"""
     user = get_object_or_404(User, pk=user_id)
@@ -139,7 +147,7 @@ def show_list(request, user_id=None, extra_context=None, avatar_size=128):
     context.update(extra_context or {})
     return render(request, 'avatar/show_list.html', context)
 
-@admin_or_owner_required
+@avatar_manager_required
 def set_primary(request, user_id=None, extra_context=None, avatar_size=128):
     """changes default uploaded avatar"""
     user = get_object_or_404(User, pk=user_id)
@@ -164,7 +172,7 @@ def set_primary(request, user_id=None, extra_context=None, avatar_size=128):
     return redirect_to_show_list(user_id)
 
 
-@admin_or_owner_required
+@avatar_manager_required
 def upload(request, user_id=None):
     user = get_object_or_404(User, pk=user_id)
     if request.method == 'POST':
@@ -201,11 +209,11 @@ def upload(request, user_id=None):
 def delete(request, avatar_id):
     """deletes uploded avatar"""
     avatar = get_object_or_404(Avatar, pk=avatar_id)
-    if request.method == 'POST' \
-        and request.user.is_authenticated \
-        and (request.user.is_administrator_or_moderator() \
-            or avatar.user_id == request.user.id):
-        user = avatar.user
+    user = avatar.user
+    if request.method == 'POST':
+        if not can_manage_avatars(request.user, user):
+            return HttpResponseForbidden("Access denied")
+
         avatar.delete()
         if user.avatar_set.count() == 0:
             if user.avatar_type == 'a':
@@ -219,7 +227,7 @@ def delete(request, avatar_id):
     return redirect_to_show_list(user.id)
 
 
-@admin_or_owner_required
+@avatar_manager_required
 def enable_gravatar(request, user_id=None):
     if request.method == 'POST':
         user = get_object_or_404(User, pk=user_id)
@@ -231,7 +239,7 @@ def enable_gravatar(request, user_id=None):
     return redirect_to_show_list(user_id)
 
 
-@admin_or_owner_required
+@avatar_manager_required
 def enable_default_avatar(request, user_id=None):
     if request.method == 'POST':
         user = get_object_or_404(User, pk=user_id)
@@ -243,7 +251,7 @@ def enable_default_avatar(request, user_id=None):
     return redirect_to_show_list(user_id)
 
 
-@admin_or_owner_required
+@avatar_manager_required
 def disable_gravatar(request, user_id=None):
     if request.method == 'POST':
         user = get_object_or_404(User, pk=user_id)
