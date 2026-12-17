@@ -12,11 +12,11 @@ from django.urls import reverse
 from PIL import Image
 
 from askbot.tests.utils import AskbotTestCase, with_settings
-from askbot.views.avatar_views import admin_or_owner_required
+from askbot.views.avatar_views import avatar_manager_required
 
 
-class TestAdminOrOwnerRequiredDecorator(AskbotTestCase):
-    """Tests for the admin_or_owner_required decorator."""
+class TestAvatarManagerRequiredDecorator(AskbotTestCase):
+    """Tests for the avatar_manager_required decorator."""
 
     def setUp(self):
         self.factory = RequestFactory()
@@ -28,7 +28,7 @@ class TestAdminOrOwnerRequiredDecorator(AskbotTestCase):
         self.mod2 = self.create_user('mod2', status='m')
 
         # Create a simple view to decorate
-        @admin_or_owner_required
+        @avatar_manager_required
         def dummy_view(request, user_id=None):
             return HttpResponse('OK')
 
